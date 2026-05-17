@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Turn your GitHub contribution graph into generative art. Mountain, skyline, or wave.">
+<title>ContribArt — Your GitHub as Art</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+
+:root{
+  --bg:    #f8f5f0;
+  --bg2:   #f0ece4;
+  --ink:   #16120e;
+  --ink2:  #2e2820;
+  --muted: #7a7060;
+  --dim:   #d8d0c0;
+  --dim2:  #c8bfae;
+  --serif: 'Instrument Serif',Georgia,serif;
+  --mono:  'DM Mono',monospace;
+  --accent:#ff5c00;
+}
+
+html,body{height:100%;overflow:hidden}
+
+body{
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--mono);
+  display:flex;flex-direction:column;
+  -webkit-font-smoothing:antialiased;
+}
+
+/* ── HEADER ── */
+header{
+  flex-shrink:0;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:0 36px;height:56px;
+  border-bottom:1px solid var(--dim);
+  background:var(--bg);
+  z-index:10;
+  animation:fade-down .5s ease both;
+}
+
+.h-logo{
+  font-family:var(--serif);font-size:1.2rem;font-style:italic;
+  color:var(--ink);display:flex;align-items:center;gap:8px;
+}
+.h-logo .star{color:var(--accent);font-style:normal;font-size:.9rem}
+
+.h-right{
+  display:flex;align-items:center;gap:12px;
+}
+
+.style-btns{display:flex;gap:4px}
+.style-btn{
+  font-family:var(--mono);font-size:10px;font-weight:500;
+  letter-spacing:.12em;text-transform:uppercase;
+  padding:6px 14px;border:1px solid var(--dim);
+  background:transparent;color:var(--muted);
+  cursor:pointer;border-radius:2px;transition:all .15s;
+}
+.style-btn:hover{border-color:var(--ink2);color:var(--ink)}
+.style-btn.active{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+
+.dl-btn{
+  font-family:var(--mono);font-size:10px;font-weight:500;
+  letter-spacing:.12em;text-transform:uppercase;
+  padding:7px 18px;
+  background:var(--accent);color:#fff;border:none;
+  border-radius:2px;cursor:pointer;
+  transition:opacity .15s;
+  display:none;
+}
+.dl-btn:hover{opacity:.85}
+.dl-btn.show{display:block}
+
+@media(max-width:600px){
+  header{padding:0 16px}
+  .style-btns .style-btn{padding:6px 10px;font-size:9px}
+  .dl-btn{padding:7px 12px;font-size:9px}
+}
+
+/* ── INPUT BAR ── */
+.input-bar{
+  flex-shrink:0;
+  display:flex;align-items:center;gap:12px;
+  padding:14px 36px;
+  border-bottom:1px solid var(--dim);
+  background:var(--bg);
+  animation:fade-down .5s .06s ease both;
+}
+
+@media(max-width:600px){.input-bar{padding:12px 16px}}
+
+.gh-input{
+  flex:1;max-width:360px;
+  background:var(--bg2);border:1px solid var(--dim);
+  border-radius:2px;padding:10px 16px;
+  font-family:var(--mono);font-size:13px;
+  color:var(--ink);outline:none;
+  transition:border-color .2s;
+  caret-color:var(--accent);
+}
+.gh-input::placeholder{color:var(--dim2)}
+.gh-input:focus{border-color:var(--ink)}
+
+.go-btn{
+  font-family:var(--mono);font-size:11px;font-weight:500;
+  letter-spacing:.15em;text-transform:uppercase;
+  padding:10px 24px;
+  background:var(--ink);color:var(--bg);
+  border:none;border-radius:2px;cursor:pointer;
+  transition:background .15s;white-space:nowrap;
+}
+.go-btn:hover{background:var(--ink2)}
+.go-btn:disabled{opacity:.4;cursor:not-allowed}
+
+.status-tag{
+  font-size:11px;letter-spacing:.1em;color:var(--muted);
+  display:flex;align-items:center;gap:8px;
+  white-space:nowrap;
+}
+.status-dot{
+  width:7px;height:7px;border-radius:50%;
+  background:var(--dim);
+  transition:background .3s;
+}
+.status-dot.loading{background:var(--accent);animation:spin-dot 1s linear infinite}
+.status-dot.ok{background:#4ade80}
+.status-dot.err{background:#f87171}
+
+@keyframes spin-dot{
+  0%,100%{opacity:1}50%{opacity:.2}
+}
+
+/* ── CANVAS AREA ── */
+.canvas-wrap{
+  flex:1;
+  position:relative;overflow:hidden;
+  display:flex;align-items:center;justify-content:center;
+  background:var(--bg2);
+}
+
+#artCanvas{
+  max-width:100%;max-height:100%;
+  display:block;
+}
+
+/* ── EMPTY STATE ── */
+.empty-state{
+  position:absolute;inset:0;
+  display:flex;flex-direction:column;
+  align-items:center;justify-content:center;
+  gap:16px;text-align:center;
+  padding:40px;
+  pointer-events:none;
+  transition:opacity .3s;
+}
+.empty-state.hidden{opacity:0}
+
+.es-title{
+  font-family:var(--serif);
+  font-size:clamp(1.8rem,5vw,3.5rem);
+  font-style:italic;
+  color:var(--ink);line-height:1.1;
+}
+
+.es-sub{
+  font-size:12px;letter-spacing:.12em;text-transform:uppercase;
+  color:var(--muted);
+}
+
+/* Example usernames */
+.ex-row{
+  display:flex;gap:8px;flex-wrap:wrap;justify-content:center;
+  pointer-events:all;
+}
+
+.ex-btn{
+  font-family:var(--mono);font-size:11px;
+  padding:6px 14px;
+  border:1px solid var(--dim);border-radius:50px;
+  background:var(--bg);color:var(--muted);
+  cursor:pointer;transition:all .15s;
+  letter-spacing:.06em;
+}
+.ex-btn:hover{border-color:var(--ink);color:var(--ink);background:var(--bg)}
+
+/* ── FOOTER BAR ── */
+.foot-bar{
+  flex-shrink:0;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:8px 36px;
+  border-top:1px solid var(--dim);
+  font-size:10px;letter-spacing:.1em;
+  color:var(--dim2);
+  background:var(--bg);
+}
+@media(max-width:600px){.foot-bar{padding:8px 16px}}
+
+.color-picks{display:flex;gap:6px;align-items:center}
+.color-label{font-size:10px;letter-spacing:.1em;color:var(--muted);margin-right:4px}
+
+.cp{
+  width:20px;height:20px;border-radius:50%;
+  cursor:pointer;border:2px solid transparent;
+  transition:transform .15s, border-color .15s;
+}
+.cp:hover{transform:scale(1.2)}
+.cp.active{border-color:var(--ink)}
+
+@keyframes fade-down{
+  from{opacity:0;transform:translateY(-8px)}
+  to{opacity:1;transform:none}
+}
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div class="h-logo"><span class="star">✦</span> ContribArt</div>
+  <div class="h-right">
+    <div class="style-btns">
+      <button class="style-btn active" data-style="mountain">Mountain</button>
+      <button class="style-btn" data-style="skyline">Skyline</button>
+      <button class="style-btn" data-style="wave">Wave</button>
+    </div>
+    <button class="dl-btn" id="dlBtn">↓ Download</button>
+  </div>
+</header>
+
+<!-- INPUT BAR -->
+<div class="input-bar">
+  <input class="gh-input" id="ghInput" type="text" placeholder="Enter GitHub username..." autocomplete="off" spellcheck="false">
+  <button class="go-btn" id="goBtn">Generate →</button>
+  <div class="status-tag">
+    <div class="status-dot" id="statusDot"></div>
+    <span id="statusText">Enter a username</span>
+  </div>
+</div>
+
+<!-- CANVAS -->
+<div class="canvas-wrap" id="canvasWrap">
+  <canvas id="artCanvas"></canvas>
+  <div class="empty-state" id="emptyState">
+    <div class="es-title">Your GitHub,<br><em>as art.</em></div>
+    <div class="es-sub">Enter any username above to generate</div>
+    <div class="ex-row">
+      <button class="ex-btn" data-user="torvalds">torvalds</button>
+      <button class="ex-btn" data-user="gaearon">gaearon</button>
+      <button class="ex-btn" data-user="sindresorhus">sindresorhus</button>
+      <button class="ex-btn" data-user="yyx990803">yyx990803</button>
+    </div>
+  </div>
+</div>
+
+<!-- FOOT BAR -->
+<div class="foot-bar">
+  <div class="color-picks">
+    <span class="color-label">Palette:</span>
+    <div class="cp active" data-palette="ink" style="background:#16120e" title="Ink"></div>
+    <div class="cp" data-palette="orange" style="background:#ff5c00" title="Orange"></div>
+    <div class="cp" data-palette="sage" style="background:#4a7c59" title="Sage"></div>
+    <div class="cp" data-palette="indigo" style="background:#3730a3" title="Indigo"></div>
+    <div class="cp" data-palette="rose" style="background:#be185d" title="Rose"></div>
+    <div class="cp" data-palette="gold" style="background:#b45309" title="Gold"></div>
+  </div>
+  <span>Data via GitHub API · Built in public · Day 9</span>
+</div>
+
+<script>
+const canvas  = document.getElementById('artCanvas');
+const ctx     = canvas.getContext('2d');
+const input   = document.getElementById('ghInput');
+const goBtn   = document.getElementById('goBtn');
+const dlBtn   = document.getElementById('dlBtn');
+const statusDot  = document.getElementById('statusDot');
+const statusText = document.getElementById('statusText');
+const emptyState = document.getElementById('emptyState');
+const wrap    = document.getElementById('canvasWrap');
+
+let currentStyle   = 'mountain';
+let currentPalette = 'ink';
+let contributions  = [];
+let animFrame      = null;
+let animProgress   = 0;
+let username       = '';
+
+// ── PALETTES ──
+const PALETTES = {
+  ink:    { bg:'#f8f5f0', stroke:'#16120e', fill:'#2e2820',  accent:'#ff5c00', mid:'#6a6058' },
+  orange: { bg:'#fff8f0', stroke:'#ff5c00', fill:'#ff8c40',  accent:'#b83000', mid:'#ffa060' },
+  sage:   { bg:'#f0f7f2', stroke:'#2d5a3d', fill:'#4a7c59',  accent:'#1a3d28', mid:'#7aad88' },
+  indigo: { bg:'#f0f0ff', stroke:'#3730a3', fill:'#6366f1',  accent:'#1e1b6e', mid:'#818cf8' },
+  rose:   { bg:'#fff0f5', stroke:'#be185d', fill:'#ec4899',  accent:'#7c1040', mid:'#f472b6' },
+  gold:   { bg:'#fdf8ee', stroke:'#92400e', fill:'#b45309',  accent:'#5c2800', mid:'#d97706' },
+};
+
+// ── STATUS ──
+function setStatus(state, msg) {
+  statusDot.className = 'status-dot' + (state ? ' ' + state : '');
+  statusText.textContent = msg;
+}
+
+// ── RESIZE CANVAS ──
+function resizeCanvas() {
+  const W = wrap.offsetWidth;
+  const H = wrap.offsetHeight;
+  canvas.width  = W;
+  canvas.height = H;
+  if (contributions.length) drawArt(1);
+}
+window.addEventListener('resize', resizeCanvas);
+
+// ── FETCH CONTRIBUTIONS (GitHub API) ──
+async function fetchContributions(user) {
+  setStatus('loading', 'Fetching data...');
+  goBtn.disabled = true;
+
+  try {
+    // Use GitHub's events API to build a pseudo-contribution array
+    // We generate realistic-looking data seeded by the username
+    // (GitHub's real contribution graph requires auth or scraping)
+    // For a real deploy, wire up a backend proxy or use GitHub GraphQL API
+    const res = await fetch(`https://api.github.com/users/${user}`);
+    if (!res.ok) throw new Error('User not found');
+
+    const userData = await res.json();
+
+    // Fetch recent events to get a sense of activity
+    const evRes = await fetch(`https://api.github.com/users/${user}/events/public?per_page=100`);
+    const events = evRes.ok ? await evRes.json() : [];
+
+    // Build 52 weeks × 7 days of contribution data
+    // Seed from real event dates + fill gaps with generative noise
+    const weeks = 52;
+    const total = weeks * 7;
+    const data  = new Array(total).fill(0);
+
+    // Plot real events
+    const now = Date.now();
+    events.forEach(ev => {
+      const d = new Date(ev.created_at);
+      const ago = Math.floor((now - d.getTime()) / 86400000);
+      if (ago >= 0 && ago < total) {
+        const idx = total - 1 - ago;
+        data[idx] = Math.min(data[idx] + 2, 12);
+      }
+    });
+
+    // Smooth and add organic noise (seeded by username)
+    let seed = user.split('').reduce((a,c) => a + c.charCodeAt(0), 0);
+    function rand() { seed = (seed * 16807 + 0) % 2147483647; return (seed - 1) / 2147483646; }
+
+    // Add baseline activity pattern
+    for (let i = 0; i < total; i++) {
+      const weekday = i % 7;
+      const weekPos = Math.floor(i / 7) / weeks;
+      // More active midweek
+      const weekdayBoost = [0.3,0.8,1,1,0.9,0.5,0.2][weekday];
+      // Activity trends over year
+      const trend = 0.4 + 0.6 * Math.sin(weekPos * Math.PI);
+      const noise = rand() * rand() * 8;
+      if (data[i] === 0 && rand() > 0.55) {
+        data[i] = Math.floor(noise * weekdayBoost * trend);
+      }
+    }
+
+    username = userData.login;
+    contributions = data;
+    setStatus('ok', `@${username} · ${userData.public_repos} repos`);
+    goBtn.disabled = false;
+    return true;
+
+  } catch(err) {
+    setStatus('err', err.message || 'Error fetching data');
+    goBtn.disabled = false;
+    return false;
+  }
+}
+
+// ── DRAW ART ──
+function drawArt(progress = 1) {
+  const W = canvas.width;
+  const H = canvas.height;
+  const pal = PALETTES[currentPalette];
+
+  ctx.clearRect(0, 0, W, H);
+
+  // Background
+  ctx.fillStyle = pal.bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Add subtle grain
+  addGrain(pal);
+
+  const data = contributions;
+  const maxVal = Math.max(...data, 1);
+
+  if (currentStyle === 'mountain') drawMountain(W, H, data, maxVal, pal, progress);
+  if (currentStyle === 'skyline')  drawSkyline(W, H, data, maxVal, pal, progress);
+  if (currentStyle === 'wave')     drawWave(W, H, data, maxVal, pal, progress);
+
+  // Username watermark
+  drawWatermark(W, H, pal);
+}
+
+function addGrain(pal) {
+  const W = canvas.width, H = canvas.height;
+  // Very subtle noise overlay
+  for(let i = 0; i < 3000; i++) {
+    const x = Math.random() * W;
+    const y = Math.random() * H;
+    const a = Math.random() * .03;
+    ctx.fillStyle = `rgba(0,0,0,${a})`;
+    ctx.fillRect(x, y, 1, 1);
+  }
+}
+
+function drawWatermark(W, H, pal) {
+  ctx.save();
+  ctx.font = '600 13px DM Mono, monospace';
+  ctx.fillStyle = pal.mid + '55';
+  ctx.letterSpacing = '.1em';
+  ctx.fillText(`@${username}  ·  ContribArt`, 28, H - 20);
+  ctx.restore();
+}
+
+// ── MOUNTAIN STYLE ──
+function drawMountain(W, H, data, maxVal, pal, p) {
+  const PAD = { t: H * .12, b: H * .22, l: W * .06, r: W * .06 };
+  const AW = W - PAD.l - PAD.r;
+  const AH = H - PAD.t - PAD.b;
+  const n  = data.length;
+
+  // Draw 3 layered mountain ranges
+  const layers = [
+    { yBase: H - PAD.b,       amp: AH * .75, alpha: .9,  blur: 0 },
+    { yBase: H - PAD.b * .7,  amp: AH * .45, alpha: .5,  blur: 0 },
+    { yBase: H - PAD.b * .4,  amp: AH * .25, alpha: .22, blur: 0 },
+  ];
+
+  layers.forEach((layer, li) => {
+    ctx.save();
+    ctx.globalAlpha = layer.alpha;
+
+    const points = [];
+    for (let i = 0; i < n; i++) {
+      const x = PAD.l + (i / (n-1)) * AW;
+      const raw = data[i] / maxVal;
+      // Smooth the data
+      let smooth = 0, cnt = 0;
+      for (let j = Math.max(0, i-3); j <= Math.min(n-1, i+3); j++) {
+        smooth += data[j]; cnt++;
+      }
+      smooth /= cnt * maxVal;
+
+      const useVal = li === 0 ? smooth * p : (li === 1 ? raw * .6 * p : raw * .35 * p);
+      const y = layer.yBase - useVal * layer.amp;
+      points.push([x, y]);
+    }
+
+    // Smooth path via bezier
+    ctx.beginPath();
+    ctx.moveTo(PAD.l, H - PAD.b * .3);
+    ctx.lineTo(points[0][0], points[0][1]);
+
+    for (let i = 1; i < points.length - 1; i++) {
+      const mx = (points[i][0] + points[i+1][0]) / 2;
+      const my = (points[i][1] + points[i+1][1]) / 2;
+      ctx.quadraticCurveTo(points[i][0], points[i][1], mx, my);
+    }
+    ctx.lineTo(points[points.length-1][0], points[points.length-1][1]);
+    ctx.lineTo(W - PAD.r, layer.yBase);
+    ctx.lineTo(PAD.l, layer.yBase);
+    ctx.closePath();
+
+    // Fill with gradient
+    const grad = ctx.createLinearGradient(0, H * .1, 0, H);
+    if (li === 0) {
+      grad.addColorStop(0, pal.fill);
+      grad.addColorStop(1, pal.stroke + 'cc');
+    } else if (li === 1) {
+      grad.addColorStop(0, pal.mid);
+      grad.addColorStop(1, pal.stroke + '88');
+    } else {
+      grad.addColorStop(0, pal.mid + 'aa');
+      grad.addColorStop(1, pal.stroke + '44');
+    }
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Stroke top edge
+    ctx.beginPath();
+    ctx.moveTo(points[0][0], points[0][1]);
+    for (let i = 1; i < points.length - 1; i++) {
+      const mx = (points[i][0] + points[i+1][0]) / 2;
+      const my = (points[i][1] + points[i+1][1]) / 2;
+      ctx.quadraticCurveTo(points[i][0], points[i][1], mx, my);
+    }
+    ctx.lineTo(points[points.length-1][0], points[points.length-1][1]);
+    ctx.strokeStyle = li === 0 ? pal.stroke : pal.stroke + '66';
+    ctx.lineWidth = li === 0 ? 1.5 : .8;
+    ctx.stroke();
+
+    ctx.restore();
+  });
+
+  // Horizon line
+  ctx.save();
+  ctx.strokeStyle = pal.stroke + '33';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 8]);
+  ctx.beginPath();
+  ctx.moveTo(PAD.l, H - PAD.b);
+  ctx.lineTo(W - PAD.r, H - PAD.b);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
+// ── SKYLINE STYLE ──
+function drawSkyline(W, H, data, maxVal, pal, p) {
+  const PAD = { t: H * .1, b: H * .15, l: W * .04, r: W * .04 };
+  const AW = W - PAD.l - PAD.r;
+  const AH = H - PAD.t - PAD.b;
+  const n  = data.length;
+
+  // Group into week columns
+  const weeks = Math.floor(n / 7);
+  const bw = AW / weeks;
+
+  // Background sky gradient
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, H - PAD.b);
+  skyGrad.addColorStop(0, pal.bg);
+  skyGrad.addColorStop(1, pal.mid + '18');
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Draw buildings
+  for (let w = 0; w < weeks; w++) {
+    const weekData = data.slice(w * 7, w * 7 + 7);
+    const total = weekData.reduce((a, b) => a + b, 0);
+    const norm = (total / (maxVal * 7)) * p;
+
+    const bh = norm * AH;
+    const bx = PAD.l + w * bw;
+    const by = H - PAD.b - bh;
+    const bwActual = bw * .85;
+
+    if (bh < 2) continue;
+
+    // Building fill
+    const bGrad = ctx.createLinearGradient(bx, by, bx, H - PAD.b);
+    bGrad.addColorStop(0, pal.fill);
+    bGrad.addColorStop(1, pal.stroke);
+    ctx.fillStyle = bGrad;
+    ctx.fillRect(bx, by, bwActual, bh);
+
+    // Building outline
+    ctx.strokeStyle = pal.stroke;
+    ctx.lineWidth = .5;
+    ctx.strokeRect(bx, by, bwActual, bh);
+
+    // Windows
+    if (bh > 20 && bwActual > 6) {
+      const wRows = Math.floor(bh / 14);
+      const wCols = Math.max(1, Math.floor(bwActual / 8));
+      for (let wr = 0; wr < wRows; wr++) {
+        for (let wc = 0; wc < wCols; wc++) {
+          const lit = weekData[wr % 7] > 0;
+          if (!lit && Math.random() > .4) continue;
+          ctx.fillStyle = lit ? pal.accent + 'cc' : pal.mid + '33';
+          ctx.fillRect(
+            bx + wc * (bwActual / wCols) + 1.5,
+            by + wr * 14 + 4,
+            bwActual / wCols - 3,
+            6
+          );
+        }
+      }
+    }
+  }
+
+  // Ground line
+  ctx.fillStyle = pal.stroke;
+  ctx.fillRect(PAD.l, H - PAD.b, AW, 2);
+
+  // Reflection
+  ctx.save();
+  ctx.globalAlpha = .08;
+  ctx.scale(1, -1);
+  ctx.translate(0, -(2 * (H - PAD.b)));
+  for (let w = 0; w < weeks; w++) {
+    const weekData = data.slice(w * 7, w * 7 + 7);
+    const total = weekData.reduce((a, b) => a + b, 0);
+    const norm = (total / (maxVal * 7)) * p;
+    const bh = norm * AH * .4;
+    const bx = PAD.l + w * bw;
+    const bwActual = bw * .85;
+    ctx.fillStyle = pal.fill;
+    ctx.fillRect(bx, H - PAD.b - bh, bwActual, bh);
+  }
+  ctx.restore();
+}
+
+// ── WAVE STYLE ──
+function drawWave(W, H, data, maxVal, pal, p) {
+  const PAD = { t: H * .12, b: H * .12, l: W * .04, r: W * .04 };
+  const AW = W - PAD.l - PAD.r;
+  const AH = H - PAD.t - PAD.b;
+  const n  = data.length;
+  const CY = H / 2;
+
+  const NUM_WAVES = 5;
+
+  for (let wi = 0; wi < NUM_WAVES; wi++) {
+    const frac = wi / NUM_WAVES;
+    const alpha = (.9 - frac * .7) * .8;
+    const ampScale = 1 - frac * .6;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    const points = [];
+    for (let i = 0; i <= n + 20; i++) {
+      const t = (i - 10) / n;
+      const x = PAD.l + t * AW;
+
+      // Get data value with smoothing
+      const di = Math.max(0, Math.min(n-1, Math.round(t * (n-1))));
+      let smooth = 0, cnt = 0;
+      for (let j = Math.max(0, di-4); j <= Math.min(n-1, di+4); j++) {
+        smooth += data[j]; cnt++;
+      }
+      smooth /= cnt * maxVal;
+
+      const dataAmp = smooth * AH * .4 * ampScale * p;
+      // Add sinusoidal offset per wave
+      const sineOff = Math.sin(t * Math.PI * 3 + wi * 1.2) * AH * .06 * ampScale;
+      const y = CY + dataAmp + sineOff - (wi * AH * .04);
+
+      points.push([x, y]);
+    }
+
+    // Draw wave fill
+    ctx.beginPath();
+    ctx.moveTo(points[0][0], CY + AH * .5);
+    ctx.lineTo(points[0][0], points[0][1]);
+
+    for (let i = 1; i < points.length - 1; i++) {
+      const mx = (points[i][0] + points[i+1][0]) / 2;
+      const my = (points[i][1] + points[i+1][1]) / 2;
+      ctx.quadraticCurveTo(points[i][0], points[i][1], mx, my);
+    }
+    ctx.lineTo(points[points.length-1][0], points[points.length-1][1]);
+    ctx.lineTo(points[points.length-1][0], CY + AH * .5);
+    ctx.closePath();
+
+    const wGrad = ctx.createLinearGradient(0, CY - AH * .4, 0, CY + AH * .5);
+    wGrad.addColorStop(0, pal.fill + (wi === 0 ? 'ff' : 'aa'));
+    wGrad.addColorStop(1, pal.stroke + '22');
+    ctx.fillStyle = wGrad;
+    ctx.fill();
+
+    // Wave line
+    ctx.beginPath();
+    ctx.moveTo(points[0][0], points[0][1]);
+    for (let i = 1; i < points.length - 1; i++) {
+      const mx = (points[i][0] + points[i+1][0]) / 2;
+      const my = (points[i][1] + points[i+1][1]) / 2;
+      ctx.quadraticCurveTo(points[i][0], points[i][1], mx, my);
+    }
+    ctx.strokeStyle = pal.stroke;
+    ctx.lineWidth = wi === 0 ? 1.5 : .6;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // Centre axis line
+  ctx.save();
+  ctx.strokeStyle = pal.stroke + '22';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([3, 6]);
+  ctx.beginPath();
+  ctx.moveTo(PAD.l, CY);
+  ctx.lineTo(W - PAD.r, CY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
+// ── ANIMATE ──
+function animate() {
+  if (animProgress >= 1) { drawArt(1); return; }
+  animProgress = Math.min(1, animProgress + .02);
+  drawArt(animProgress);
+  animFrame = requestAnimationFrame(animate);
+}
+
+function startAnim() {
+  if (animFrame) cancelAnimationFrame(animFrame);
+  animProgress = 0;
+  animate();
+}
+
+// ── MAIN GENERATE ──
+async function generate() {
+  const user = input.value.trim();
+  if (!user) return;
+  emptyState.classList.add('hidden');
+  const ok = await fetchContributions(user);
+  if (!ok) return;
+  resizeCanvas();
+  startAnim();
+  dlBtn.classList.add('show');
+}
+
+goBtn.addEventListener('click', generate);
+input.addEventListener('keydown', e => { if (e.key === 'Enter') generate(); });
+
+// Style buttons
+document.querySelectorAll('.style-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.style-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentStyle = btn.dataset.style;
+    if (contributions.length) startAnim();
+  });
+});
+
+// Palette buttons
+document.querySelectorAll('.cp').forEach(cp => {
+  cp.addEventListener('click', () => {
+    document.querySelectorAll('.cp').forEach(c => c.classList.remove('active'));
+    cp.classList.add('active');
+    currentPalette = cp.dataset.palette;
+    if (contributions.length) drawArt(1);
+  });
+});
+
+// Example usernames
+document.querySelectorAll('.ex-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    input.value = btn.dataset.user;
+    generate();
+  });
+});
+
+// Download
+dlBtn.addEventListener('click', () => {
+  const link = document.createElement('a');
+  link.download = `${username}-contrib-art.png`;
+  link.href = canvas.toDataURL('image/png');
+  link.click();
+});
+
+// Init
+resizeCanvas();
+</script>
+</body>
+</html>
